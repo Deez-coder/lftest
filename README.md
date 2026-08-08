@@ -21,13 +21,18 @@ End-to-end frame generation works today on Adreno 7xx-class GPUs and newer.
 
 | Path | What it is |
 |---|---|
-| [`LSFG-Android/`](LSFG-Android/) | Android Studio project — Kotlin + Jetpack Compose UI, JNI/C++ render loop. The user-facing app. |
-| [`lsfg-vk-android/`](lsfg-vk-android/) | Submodule. **Branch of [`lsfg-vk`](https://github.com/PancakeTAS/lsfg-vk) 1.0.0** with Android-specific patches added on top (AHardwareBuffer-based image sharing, `createContextFromAHB`, `waitIdle`). All patches are guarded by `#ifdef __ANDROID__`, so the original Linux build path still works unchanged. |
+| [`LSFG-Android-Application/`](LSFG-Android-Application/) | Android Studio project — Kotlin + Jetpack Compose UI, JNI/C++ render loop. The user-facing app. |
+| [`lsfg-vk-android/`](lsfg-vk-android/) | Submodule. **Branch of [`lsfg-vk`](https://github.com/PancakeTAS/lsfg-vk) 1.0.0** with Android-specific patches added on top (AHardwareBuffer image sharing, `createContextFromAHB`, targeted per-output/context fence waits, and reusable frame resources). All patches are guarded by `#ifdef __ANDROID__`, so the original Linux build path still works unchanged. |
 
 The Android app pulls `framegen/` directly from the submodule via CMake
 `add_subdirectory()`. There is no separate prebuilt `.so` to ship — building
 the app builds the framegen library transparently for `arm64-v8a` and
 `x86_64`.
+
+The optimized app and framegen snapshots are mirrored in this repository's
+commit graph and used as submodule commits. This keeps fresh recursive clones
+reproducible without requiring write access to the two upstream repositories;
+the framegen snapshot still retains its own third-party submodules.
 
 ## What it does
 
@@ -74,11 +79,11 @@ the app builds the framegen library transparently for `arm64-v8a` and
 ## Build
 
 ```sh
-cd LSFG-Android
+cd LSFG-Android-Application
 ./gradlew :app:assembleDebug         # or :app:assembleRelease
 ```
 
-The APK lands in `LSFG-Android/app/build/outputs/apk/debug/app-debug.apk`.
+The APK lands in `LSFG-Android-Application/app/build/outputs/apk/debug/app-debug.apk`.
 Install with `adb install`.
 
 Toolchain: Android Studio Ladybug+, NDK 27.0.12077973, CMake 3.22.1, JDK 17,
@@ -114,7 +119,7 @@ match the Linux experience, and is out of scope here.
 
 ## Component-level READMEs
 
-- [`LSFG-Android/README.md`](LSFG-Android/README.md) — app architecture,
+- [`LSFG-Android-Application/README.md`](LSFG-Android-Application/README.md) — app architecture,
   feature breakdown, device requirements, native module layout.
 - [`lsfg-vk-android/README.md`](lsfg-vk-android/README.md) — the framegen
   library, the Android patch set, and the precise diff against upstream
@@ -157,7 +162,7 @@ trees:
 
 | Subdirectory | License | File |
 |---|---|---|
-| [`LSFG-Android/`](LSFG-Android/) | **Custom License — No Play Store, No Commercial Use** | [`LSFG-Android/LICENSE`](LSFG-Android/LICENSE) |
+| [`LSFG-Android-Application/`](LSFG-Android-Application/) | **Custom License — No Play Store, No Commercial Use** | [`LSFG-Android-Application/LICENSE`](LSFG-Android-Application/LICENSE) |
 | [`lsfg-vk-android/`](lsfg-vk-android/) | **MIT** (inherited from upstream `lsfg-vk`) | [`lsfg-vk-android/LICENSE.md`](lsfg-vk-android/LICENSE.md) |
 
 If you redistribute the repository as a whole, reproduce all three license
