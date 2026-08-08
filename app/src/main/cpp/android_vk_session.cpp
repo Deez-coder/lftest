@@ -186,6 +186,8 @@ int create_session(VulkanSession &out) {
             vkGetInstanceProcAddr(out.instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR"));
         out.pfnGetPhysicalDeviceSurfaceFormatsKHR = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceFormatsKHR>(
             vkGetInstanceProcAddr(out.instance, "vkGetPhysicalDeviceSurfaceFormatsKHR"));
+        out.pfnGetPhysicalDeviceSurfacePresentModesKHR = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfacePresentModesKHR>(
+            vkGetInstanceProcAddr(out.instance, "vkGetPhysicalDeviceSurfacePresentModesKHR"));
         out.pfnGetPhysicalDeviceSurfaceSupportKHR = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceSupportKHR>(
             vkGetInstanceProcAddr(out.instance, "vkGetPhysicalDeviceSurfaceSupportKHR"));
 
@@ -193,6 +195,7 @@ int create_session(VulkanSession &out) {
             out.pfnDestroySurfaceKHR != nullptr &&
             out.pfnGetPhysicalDeviceSurfaceCapabilitiesKHR != nullptr &&
             out.pfnGetPhysicalDeviceSurfaceFormatsKHR != nullptr &&
+            out.pfnGetPhysicalDeviceSurfacePresentModesKHR != nullptr &&
             out.pfnGetPhysicalDeviceSurfaceSupportKHR != nullptr) {
             LOGI("vkCreateAndroidSurfaceKHR and related WSI functions resolved and cached on session");
         } else {
@@ -453,8 +456,20 @@ int create_session(VulkanSession &out) {
     }
     out.ringNext = 0;
 
-    // Reusable fence for synchronous input-copy submits (see VulkanSession::copyFence).
+    // Reusable command buffer + fence for serialized synchronous input copies.
+    // Keeping both alive removes allocator churn from every capture frame.
     {
+        const VkCommandBufferAllocateInfo copyCbInfo{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool = out.commandPool,
+            .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+            .commandBufferCount = 1,
+        };
+        if (out.fn.vkAllocateCommandBuffers(out.device, &copyCbInfo,
+                &out.copyCommandBuffer) != VK_SUCCESS) {
+            LOGE("vkAllocateCommandBuffers(copy) failed");
+            return kSessionDeviceCreateFailed;
+        }
         const VkFenceCreateInfo fi{ .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
         if (out.fn.vkCreateFence(out.device, &fi, nullptr, &out.copyFence) != VK_SUCCESS) {
             LOGE("vkCreateFence(copyFence) failed");
@@ -560,6 +575,11 @@ bool waitCommandRing(VulkanSession &vk, VkFence fence) {
 
 void destroy_session(VulkanSession &s) {
     if (s.device != VK_NULL_HANDLE) {
+        // Teardown is off the frame hot path. Drain once before destroying any
+        // fence/command-pool object; this also covers a timed-out copy fence,
+        // which is not represented in ringFenceArmed.
+        if (s.fn.vkDeviceWaitIdle != nullptr) s.fn.vkDeviceWaitIdle(s.device);
+
         // Drain any in-flight ring work before freeing fences. Safe even if
         // no CBs were ever submitted: unarmed fences aren't waited on.
         if (s.fn.vkWaitForFences != nullptr) {
@@ -588,7 +608,6 @@ void destroy_session(VulkanSession &s) {
             s.fn.vkDestroyCommandPool(s.device, s.commandPool, nullptr);
             s.commandPool = VK_NULL_HANDLE;
         }
-        if (s.fn.vkDeviceWaitIdle != nullptr) s.fn.vkDeviceWaitIdle(s.device);
         if (s.fn.vkDestroyDevice != nullptr) {
             s.fn.vkDestroyDevice(s.device, nullptr);
         } else {
@@ -612,6 +631,7 @@ void destroy_session(VulkanSession &s) {
     s.ringCommandBuffers.fill(VK_NULL_HANDLE);
     s.ringFences.fill(VK_NULL_HANDLE);
     s.ringFenceArmed.fill(false);
+    s.copyCommandBuffer = VK_NULL_HANDLE;
     s.copyFence = VK_NULL_HANDLE;
     s.fn = {};
 }

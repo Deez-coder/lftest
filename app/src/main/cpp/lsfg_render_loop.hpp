@@ -77,7 +77,7 @@ struct RenderLoopConfig {
     float emaAlpha;        // 0.05 .. 0.5 (default 0.125)
     float outlierRatio;    // 2.0 .. 8.0 (default 4.0)
     float vsyncSlackMs;    // 1.0 .. 5.0 (default 2.0)
-    int queueDepth;        // 2 .. 6 (default 4)
+    int queueDepth;        // 2 .. 6 (default 2, one queued + one processing)
 };
 
 // Initialise render loop: create Vulkan session, allocate ping-pong inputs +
@@ -92,11 +92,12 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg);
 // Pass nullptr to detach.
 void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h);
 
-// Push a capture frame. The render loop acquires a reference to `ahb`
-// (so it stays valid past the caller's Image.close()) and processes it
-// asynchronously. `timestampNs` should come from Image.getTimestamp() when
-// available so output pacing can follow the real capture cadence.
-// Safe to call from any thread.
+// Push a capture frame. The call returns once the worker has copied `ahb` into
+// a private persistent input slot, so the caller may then close its Image
+// without letting BufferQueue recycle the pixels while Vulkan is reading them.
+// Frame generation/presentation remains asynchronous after that short ingest
+// handoff. Call from a capture/Binder worker, never the UI thread.
+// `timestampNs` should come from Image.getTimestamp() when available.
 void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs);
 
 // Shut down everything. Idempotent.

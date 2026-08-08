@@ -297,6 +297,7 @@ void destroyAhbImage(VulkanSession &vk, AhbImage &img) {
     }
     img.ahb = nullptr;
     img.ownsAhb = false;
+    img.layout = VK_IMAGE_LAYOUT_UNDEFINED;
     img.extent = {0, 0};
     img.format = VK_FORMAT_UNDEFINED;
 }

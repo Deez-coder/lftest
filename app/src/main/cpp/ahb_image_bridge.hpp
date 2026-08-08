@@ -32,6 +32,10 @@ struct AhbImage {
     bool ownsAhb = false;
     VkImage image = VK_NULL_HANDLE;        // owned
     VkDeviceMemory memory = VK_NULL_HANDLE; // owned
+    // Layout of this VkImage on the app device. The underlying AHB may also be
+    // imported by framegen's separate device, but each VkImage keeps its own
+    // layout history across EXTERNAL ownership hand-offs.
+    mutable VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     VkExtent2D extent{0, 0};
     VkFormat format = VK_FORMAT_UNDEFINED;
     int exportedFd = -1;                   // -1 if not exported; consumed by framegen

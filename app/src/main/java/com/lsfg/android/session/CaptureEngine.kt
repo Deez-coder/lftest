@@ -300,18 +300,23 @@ class CaptureEngine(
         val reader = ImageReader.newInstance(
             width, height, PixelFormat.RGBA_8888,
             /* maxImages */
-            // Keep a slightly deeper queue than the mirror path so we can
-            // preserve consecutive captures for framegen instead of constantly
-            // collapsing to the latest frame during fast camera motion.
-            5,
+            // Triple buffering is enough because native pushFrame keeps at most
+            // one Image acquired until its GPU input copy completes. A deeper
+            // ImageReader queue only stores stale screen captures and increases
+            // capture-to-display latency under load.
+            3,
             android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or
                     android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
         )
         reader.setOnImageAvailableListener({ r ->
-            // In LSFG mode we want temporal continuity more than minimum latency:
-            // dropping to "latest" makes consecutive inputs farther apart in time,
-            // which is exactly what produces torso/character warping on fast pans.
-            val img = runCatching { r.acquireNextImage() }.getOrNull() ?: return@setOnImageAvailableListener
+            // Always consume the freshest available capture. Native pushFrame
+            // applies back-pressure only until the source has been copied into a
+            // private input AHB; if rendering falls behind, acquireNextImage would
+            // faithfully replay stale frames and grow latency by whole refresh
+            // periods. acquireLatestImage drops only frames the display could no
+            // longer show on time.
+            val img = runCatching { r.acquireLatestImage() }.getOrNull()
+                ?: return@setOnImageAvailableListener
             try {
                 onCaptureFrameArrived()
                 val hb = img.hardwareBuffer

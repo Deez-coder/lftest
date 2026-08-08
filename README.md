@@ -115,9 +115,12 @@ worker thread and:
   `LSFG_3_1::createContextFromAHB` so both devices read the same AHB
   (Adreno/Mali drivers refuse `vkGetMemoryFdKHR` on AHB-imported memory,
   which is why the FD path from upstream is unusable here);
-- runs `presentContext`, syncs across devices via `LSFG_3_1::waitIdle()`
-  (Vulkan defines no cross-device semaphore), and delivers each output AHB
-  to the overlay's `ANativeWindow`.
+- runs `presentContext`, waits targeted per-output completion fences across
+  framegen's device boundary (rather than draining the whole device), and
+  delivers each output AHB to the overlay's `ANativeWindow`. ImageReader AHB
+  imports and framegen command/sync objects are cached and reused; capture
+  callbacks hold each source only until its GPU input copy completes, then
+  immediately acquire the newest available frame to keep latency bounded.
 
 ### Re-init coordination
 

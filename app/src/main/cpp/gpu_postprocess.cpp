@@ -188,17 +188,12 @@ bool GpuPostProcessor::process(VulkanSession &vk,
     };
     vk.fn.vkUpdateDescriptorSets(vk.device, 2, writes, 0, nullptr);
 
-    // Adreno's transient allocator is in-pool bump-allocation; field testing
-    // showed alloc+free per call beats vkResetCommandBuffer+vkWaitForFences
-    // here. Keeping the original transient pattern.
-    VkCommandBufferAllocateInfo cbai{
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-        .commandPool = vk.commandPool,
-        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = 1,
-    };
+    // Use the session's preallocated command ring. Unlike the former
+    // allocate/submit/vkQueueWaitIdle/free sequence, this waits only for this
+    // post-process submission and does not drain unrelated WSI work.
     VkCommandBuffer cb = VK_NULL_HANDLE;
-    if (vk.fn.vkAllocateCommandBuffers(vk.device, &cbai, &cb) != VK_SUCCESS) {
+    VkFence fence = VK_NULL_HANDLE;
+    if (!acquireCommandRing(vk, cb, fence)) {
         vk.fn.vkDestroyImageView(vk.device, srcView, nullptr);
         vk.fn.vkDestroyImageView(vk.device, dstView, nullptr);
         return false;
@@ -215,7 +210,7 @@ bool GpuPostProcessor::process(VulkanSession &vk,
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = 0,
         .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
-        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .oldLayout = src.layout,
         .newLayout = VK_IMAGE_LAYOUT_GENERAL,
         .srcQueueFamilyIndex = foreign,
         .dstQueueFamilyIndex = vk.computeFamilyIdx,
@@ -226,7 +221,7 @@ bool GpuPostProcessor::process(VulkanSession &vk,
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = 0,
         .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .oldLayout = dst.layout,
         .newLayout = VK_IMAGE_LAYOUT_GENERAL,
         .srcQueueFamilyIndex = foreign,
         .dstQueueFamilyIndex = vk.computeFamilyIdx,
@@ -291,17 +286,15 @@ bool GpuPostProcessor::process(VulkanSession &vk,
         0, 0, nullptr, 0, nullptr, 2, post);
 
     vk.fn.vkEndCommandBuffer(cb);
-    const VkSubmitInfo si{
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .commandBufferCount = 1,
-        .pCommandBuffers = &cb,
-    };
-    const bool ok = vk.fn.vkQueueSubmit(vk.computeQueue, 1, &si, VK_NULL_HANDLE) == VK_SUCCESS;
-    if (ok) vk.fn.vkQueueWaitIdle(vk.computeQueue);
-    vk.fn.vkFreeCommandBuffers(vk.device, vk.commandPool, 1, &cb);
+    const bool submitted = submitCommandRing(vk, cb, fence);
+    const bool completed = submitted && waitCommandRing(vk, fence);
+    if (completed) {
+        src.layout = VK_IMAGE_LAYOUT_GENERAL;
+        dst.layout = VK_IMAGE_LAYOUT_GENERAL;
+    }
     vk.fn.vkDestroyImageView(vk.device, srcView, nullptr);
     vk.fn.vkDestroyImageView(vk.device, dstView, nullptr);
-    return ok;
+    return completed;
 }
 
 void GpuPostProcessor::reset(VulkanSession &vk) {

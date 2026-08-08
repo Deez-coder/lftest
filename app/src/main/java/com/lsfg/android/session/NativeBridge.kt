@@ -120,8 +120,9 @@ object NativeBridge {
 
     /**
      * Hands a fresh capture frame (as a [HardwareBuffer]) to the native render loop.
-     * The native side acquires its own reference, so the caller may close the source
-     * Image/HardwareBuffer immediately after this returns.
+     * This blocks only until native copies the source into its private input slot;
+     * the caller may then close the Image/HardwareBuffer safely while frame generation
+     * continues asynchronously. Invoke from a capture worker thread, not the UI thread.
      */
     external fun pushFrame(hardwareBuffer: HardwareBuffer, timestampNs: Long)
 

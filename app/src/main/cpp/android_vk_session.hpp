@@ -55,7 +55,9 @@ struct VulkanSession {
     // shared fence is enough: submit -> vkWaitForFences -> vkResetFences. This
     // replaces a per-frame vkQueueWaitIdle, which drains the WHOLE compute queue
     // (a device-wide barrier) where waiting on just this submit's fence is
-    // sufficient. Created unsignaled in create_session.
+    // sufficient. The paired command buffer is also persistent, eliminating a
+    // vkAllocateCommandBuffers/vkFreeCommandBuffers pair on every capture.
+    VkCommandBuffer copyCommandBuffer = VK_NULL_HANDLE;
     VkFence copyFence = VK_NULL_HANDLE;
 
     // Per-device function table. Required because framegen creates its own
@@ -77,6 +79,7 @@ struct VulkanSession {
     PFN_vkDestroySurfaceKHR pfnDestroySurfaceKHR = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR pfnGetPhysicalDeviceSurfaceCapabilitiesKHR = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceFormatsKHR pfnGetPhysicalDeviceSurfaceFormatsKHR = nullptr;
+    PFN_vkGetPhysicalDeviceSurfacePresentModesKHR pfnGetPhysicalDeviceSurfacePresentModesKHR = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceSupportKHR pfnGetPhysicalDeviceSurfaceSupportKHR = nullptr;
 
 

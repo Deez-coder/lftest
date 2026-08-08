@@ -203,7 +203,9 @@ object PacingDefaults {
     const val EMA_ALPHA: Float = 0.125f
     const val OUTLIER_RATIO: Float = 4.0f
     const val VSYNC_SLACK_MS: Float = 2.0f
-    const val QUEUE_DEPTH: Int = 4
+    // Keep at most one frame waiting behind the worker in the default profile.
+    // Deeper queues smooth throughput graphs but add whole-frame input latency.
+    const val QUEUE_DEPTH: Int = 2
     const val TARGET_FPS_CAP: Int = 0
     const val VSYNC_ALIGNMENT: Boolean = true
 
