@@ -13,6 +13,9 @@ CommandPool::CommandPool(const Core::Device& device) {
     // create command pool
     const VkCommandPoolCreateInfo desc{
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        // Contexts recycle per-flight command buffers after their completion
+        // fence signals; individual reset support is required by Vulkan.
+        .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = device.getComputeFamilyIdx()
     };
     VkCommandPool commandPoolHandle{};

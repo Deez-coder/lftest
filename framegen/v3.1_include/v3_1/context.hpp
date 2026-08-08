@@ -76,6 +76,11 @@ namespace LSFG_3_1 {
         ///
         void waitLastPresented(Vulkan& vk);
 
+        /// Wait only for one generated output from the latest present. This
+        /// lets Android post early interpolation passes while later passes are
+        /// still executing on framegen's queue.
+        void waitOutput(Vulkan& vk, uint32_t outputIndex);
+
         // Trivially copyable, moveable and destructible
         Context(const Context&) = default;
         Context& operator=(const Context&) = default;
@@ -91,6 +96,7 @@ namespace LSFG_3_1 {
             std::vector<Core::Semaphore> internalSemaphores; // signaled when first step is done
             std::vector<Core::Semaphore> outSemaphores; // signaled when each pass is done
             std::vector<Core::Fence> completionFences; // fence for completion of each pass
+            std::vector<VkFence> completionFenceHandles; // batched wait, no per-frame allocation
 
             Core::CommandBuffer cmdBuffer1;
             std::vector<Core::CommandBuffer> cmdBuffers2; // command buffers for second step

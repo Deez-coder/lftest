@@ -90,6 +90,10 @@ namespace LSFG_3_1P {
     /// instead of the whole device. See LSFG_3_1::waitContextIdle.
     __attribute__((visibility("default")))
     void waitContextIdle(int32_t id);
+
+    /// Wait for one generated output pass from the latest presentContext.
+    __attribute__((visibility("default")))
+    void waitContextOutput(int32_t id, uint32_t outputIndex);
 #endif
 
 }

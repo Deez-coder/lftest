@@ -71,6 +71,10 @@ namespace LSFG_3_1P {
         ///
         void waitLastPresented(Vulkan& vk);
 
+        /// Wait for one generated output from the latest present without
+        /// draining the later interpolation passes.
+        void waitOutput(Vulkan& vk, uint32_t outputIndex);
+
         // Trivially copyable, moveable and destructible
         Context(const Context&) = default;
         Context& operator=(const Context&) = default;
@@ -86,6 +90,7 @@ namespace LSFG_3_1P {
             std::vector<Core::Semaphore> internalSemaphores; // signaled when first step is done
             std::vector<Core::Semaphore> outSemaphores; // signaled when each pass is done
             std::vector<Core::Fence> completionFences; // fence for completion of each pass
+            std::vector<VkFence> completionFenceHandles; // batched wait, no per-frame allocation
 
             Core::CommandBuffer cmdBuffer1;
             std::vector<Core::CommandBuffer> cmdBuffers2; // command buffers for second step

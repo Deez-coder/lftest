@@ -92,13 +92,24 @@ Context::Context(Vulkan& vk,
         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
         VK_IMAGE_ASPECT_COLOR_BIT, in1);
 
-    // prepare render data
-    for (size_t i = 0; i < 8; i++) {
-        auto& data = this->data.at(i);
-        data.internalSemaphores.resize(vk.generationCount);
+    // Allocate the per-flight-slot synchronization and command objects once.
+    // present() only resets them after the slot's fence signals; avoiding
+    // semaphore/fence/command-buffer allocation on every captured frame removes
+    // a sizeable source of Android driver jitter.
+    for (auto& data : this->data) {
+        data.cmdBuffer1 = Core::CommandBuffer(vk.device, vk.commandPool);
+        data.internalSemaphores.reserve(vk.generationCount);
         data.outSemaphores.resize(vk.generationCount);
-        data.completionFences.resize(vk.generationCount);
-        data.cmdBuffers2.resize(vk.generationCount);
+        data.completionFences.reserve(vk.generationCount);
+        data.completionFenceHandles.reserve(vk.generationCount);
+        data.cmdBuffers2.reserve(vk.generationCount);
+        for (size_t pass = 0; pass < vk.generationCount; ++pass) {
+            data.internalSemaphores.emplace_back(vk.device);
+            data.completionFences.emplace_back(vk.device);
+            data.completionFenceHandles.push_back(
+                data.completionFences.back().handle());
+            data.cmdBuffers2.emplace_back(vk.device, vk.commandPool);
+        }
     }
 
     // create shader chains
@@ -132,19 +143,24 @@ void Context::present(Vulkan& vk,
         int inSem, const std::vector<int>& outSem) {
     auto& data = this->data.at(this->frameIdx % 8);
 
-    // 3. wait for completion of previous frame in this slot
-    if (data.shouldWait)
-        for (auto& fence : data.completionFences)
-            if (!fence.wait(vk.device, UINT64_MAX))
-                throw LSFG::vulkan_error(VK_TIMEOUT, "Fence wait timed out");
+    // 3. Wait for every pass from this ring slot's previous frame in one
+    // vkWaitForFences call. Once complete, reset the preallocated objects
+    // instead of destroying/recreating them in the hot path.
+    if (data.shouldWait) {
+        const VkResult waitResult = vkWaitForFences(
+            vk.device.handle(),
+            static_cast<uint32_t>(data.completionFenceHandles.size()),
+            data.completionFenceHandles.data(), VK_TRUE, UINT64_MAX);
+        if (waitResult != VK_SUCCESS)
+            throw LSFG::vulkan_error(waitResult, "Fence wait failed");
+        for (auto& fence : data.completionFences) fence.reset(vk.device);
+        data.cmdBuffer1.reset();
+        for (auto& cmd : data.cmdBuffers2) cmd.reset();
+    }
     data.shouldWait = true;
 
     // 1. create mipmaps and process input image
     if (inSem >= 0) data.inSemaphore = Core::Semaphore(vk.device, inSem);
-    for (size_t i = 0; i < vk.generationCount; i++)
-        data.internalSemaphores.at(i) = Core::Semaphore(vk.device);
-
-    data.cmdBuffer1 = Core::CommandBuffer(vk.device, vk.commandPool);
     data.cmdBuffer1.begin();
 
 #ifdef __ANDROID__
@@ -173,12 +189,15 @@ void Context::present(Vulkan& vk,
     for (size_t pass = 0; pass < vk.generationCount; pass++) {
         auto& internalSemaphore = data.internalSemaphores.at(pass);
         auto& outSemaphore = data.outSemaphores.at(pass);
-        if (inSem >= 0) outSemaphore = Core::Semaphore(vk.device, outSem.empty() ? -1 : outSem.at(pass));
+        if (inSem >= 0) {
+            if (outSem.size() != vk.generationCount)
+                throw LSFG::vulkan_error(VK_ERROR_INITIALIZATION_FAILED,
+                    "Output semaphore count does not match generation count");
+            outSemaphore = Core::Semaphore(vk.device, outSem.at(pass));
+        }
         auto& completionFence = data.completionFences.at(pass);
-        completionFence = Core::Fence(vk.device);
 
         auto& buf2 = data.cmdBuffers2.at(pass);
-        buf2 = Core::CommandBuffer(vk.device, vk.commandPool);
         buf2.begin();
 
 #ifdef __ANDROID__
@@ -230,9 +249,21 @@ void Context::waitLastPresented(Vulkan& vk) {
     if (this->frameIdx == 0)
         return;
     auto& data = this->data.at((this->frameIdx - 1) % 8);
-    for (auto& fence : data.completionFences)
-        if (!fence.wait(vk.device, UINT64_MAX))
-            throw LSFG::vulkan_error(VK_TIMEOUT, "waitLastPresented fence timed out");
+    const VkResult waitResult = vkWaitForFences(
+        vk.device.handle(),
+        static_cast<uint32_t>(data.completionFenceHandles.size()),
+        data.completionFenceHandles.data(), VK_TRUE, UINT64_MAX);
+    if (waitResult != VK_SUCCESS)
+        throw LSFG::vulkan_error(waitResult, "waitLastPresented fence wait failed");
+}
+
+void Context::waitOutput(Vulkan& vk, uint32_t outputIndex) {
+    if (this->frameIdx == 0) return;
+    auto& data = this->data.at((this->frameIdx - 1) % 8);
+    if (outputIndex >= data.completionFences.size())
+        throw LSFG::vulkan_error(VK_ERROR_UNKNOWN, "Output index out of range");
+    if (!data.completionFences.at(outputIndex).wait(vk.device, UINT64_MAX))
+        throw LSFG::vulkan_error(VK_TIMEOUT, "waitOutput fence timed out");
 }
 
 #ifdef __ANDROID__
@@ -258,12 +289,21 @@ Context::Context(Vulkan& vk,
             VK_IMAGE_ASPECT_COLOR_BIT, ahb);
     }
 
-    for (size_t i = 0; i < 8; i++) {
-        auto& data = this->data.at(i);
-        data.internalSemaphores.resize(vk.generationCount);
+    // Allocate hot-path command and synchronization objects once per flight slot.
+    for (auto& data : this->data) {
+        data.cmdBuffer1 = Core::CommandBuffer(vk.device, vk.commandPool);
+        data.internalSemaphores.reserve(vk.generationCount);
         data.outSemaphores.resize(vk.generationCount);
-        data.completionFences.resize(vk.generationCount);
-        data.cmdBuffers2.resize(vk.generationCount);
+        data.completionFences.reserve(vk.generationCount);
+        data.completionFenceHandles.reserve(vk.generationCount);
+        data.cmdBuffers2.reserve(vk.generationCount);
+        for (size_t pass = 0; pass < vk.generationCount; ++pass) {
+            data.internalSemaphores.emplace_back(vk.device);
+            data.completionFences.emplace_back(vk.device);
+            data.completionFenceHandles.push_back(
+                data.completionFences.back().handle());
+            data.cmdBuffers2.emplace_back(vk.device, vk.commandPool);
+        }
     }
 
     this->mipmaps = Shaders::Mipmaps(vk, this->inImg_0, this->inImg_1);

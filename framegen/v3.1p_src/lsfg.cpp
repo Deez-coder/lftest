@@ -82,7 +82,11 @@ void LSFG_3_1P::deleteContext(int32_t id) {
     if (it == contexts.end())
         throw LSFG::vulkan_error(VK_ERROR_DEVICE_LOST, "No such context");
 
+#ifdef __ANDROID__
+    it->second.waitLastPresented(*device);
+#else
     vkDeviceWaitIdle(device->device.handle());
+#endif
     contexts.erase(it);
 }
 
@@ -90,7 +94,7 @@ void LSFG_3_1P::finalize() {
     if (!instance.has_value() || !device.has_value())
         return;
 
-    vkDeviceWaitIdle(device->device.handle());
+    if (!contexts.empty()) vkDeviceWaitIdle(device->device.handle());
     contexts.clear();
     device.reset();
     instance.reset();
@@ -125,5 +129,12 @@ void LSFG_3_1P::waitContextIdle(int32_t id) {
     auto it = contexts.find(id);
     if (it == contexts.end()) return;
     it->second.waitLastPresented(*device);
+}
+
+void LSFG_3_1P::waitContextOutput(int32_t id, uint32_t outputIndex) {
+    if (!device.has_value()) return;
+    auto it = contexts.find(id);
+    if (it == contexts.end()) return;
+    it->second.waitOutput(*device, outputIndex);
 }
 #endif

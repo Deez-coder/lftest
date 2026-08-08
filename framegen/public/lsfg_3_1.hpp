@@ -114,6 +114,12 @@ namespace LSFG_3_1 {
     /// @throws LSFG::vulkan_error if a fence wait fails (e.g. DEVICE_LOST).
     __attribute__((visibility("default")))
     void waitContextIdle(int32_t id);
+
+    /// Wait until one output pass from the latest presentContext(id) is ready.
+    /// Waiting output zero can expose the first generated frame earlier than a
+    /// full-context wait when generationCount is greater than one.
+    __attribute__((visibility("default")))
+    void waitContextOutput(int32_t id, uint32_t outputIndex);
 #endif
 
 }

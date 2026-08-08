@@ -74,6 +74,12 @@ namespace LSFG::Core {
         ///
         void end();
 
+        /// Reset a completed command buffer for reuse. The caller must ensure
+        /// its previous submission has finished (normally by waiting its fence).
+        /// Reusing per-slot command buffers avoids allocator/driver churn in the
+        /// Android frame-generation hot path.
+        void reset();
+
         ///
         /// Submit the command buffer to a queue.
         ///

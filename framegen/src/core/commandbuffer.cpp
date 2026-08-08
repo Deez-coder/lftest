@@ -72,6 +72,15 @@ void CommandBuffer::end() {
     *this->state = CommandBufferState::Full;
 }
 
+void CommandBuffer::reset() {
+    if (!this->commandBuffer || !this->state)
+        throw std::logic_error("Command buffer is not initialized");
+    auto res = vkResetCommandBuffer(*this->commandBuffer, 0);
+    if (res != VK_SUCCESS)
+        throw LSFG::vulkan_error(res, "Unable to reset command buffer");
+    *this->state = CommandBufferState::Empty;
+}
+
 void CommandBuffer::submit(VkQueue queue, std::optional<Fence> fence,
         const std::vector<Semaphore>& waitSemaphores,
         std::optional<std::vector<uint64_t>> waitSemaphoreValues,
